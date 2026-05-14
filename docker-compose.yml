@@ -1,0 +1,53 @@
+services:
+  # PostgreSQL Database
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      # These now correctly pull from your .env.docker
+      POSTGRES_USER: ${POSTGRES_USER:-effapps}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-effapps_secret}
+      POSTGRES_DB: ${POSTGRES_DB:-effapps} # Aligned to 'effapps'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      # Added -d flag to healthcheck to ensure the specific DB is ready
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-effapps} -d ${POSTGRES_DB:-effapps}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # FastAPI Backend
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-effapps}:${POSTGRES_PASSWORD:-effapps_secret}@db:5432/${POSTGRES_DB:-effapps}
+    depends_on:
+      db:
+        condition: service_healthy
+    # BIND MOUNT: Syncs code changes instantly
+    volumes:
+      - ./backend:/app
+    # RELOAD: Command to make FastAPI restart on file saves
+    command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+    expose:
+      - "8000"
+
+  # React Frontend
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    # BIND MOUNT: Syncs frontend changes (requires manual browser refresh for Nginx)
+    volumes:
+      - ./frontend/src:/app/src
+      - ./frontend/public:/app/public
+    ports:
+      - "${APP_PORT:-3000}:80"
+    depends_on:
+      - backend
+
+volumes:
+  pgdata:
